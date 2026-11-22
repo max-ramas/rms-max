@@ -522,7 +522,7 @@ extension AppStore {
         var lastError: Error?
         for attempt in 0..<6 {
             do {
-                return try await client.sendMessage(chatId: chatId, text: text, attaches: attaches)
+                return try await withReconnectRetry { try await client.sendMessage(chatId: chatId, text: text, attaches: attaches) }
             } catch MaxTransportError.apiError(let payload) {
                 let code = payload["error"]?.stringValue ?? ""
                 lastError = MaxTransportError.apiError(payload)

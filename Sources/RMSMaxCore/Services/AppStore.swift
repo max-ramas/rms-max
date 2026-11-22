@@ -778,8 +778,10 @@ public final class AppStore: ObservableObject {
             }
 
             let replyInt = replyToId.flatMap { Int64($0) }
-            let resp = try await client.sendMessage(chatId: chatId, text: wireText, replyTo: replyInt,
-                                                    elements: settings.isActive ? [] : (formatted.elements + Self.animojiElements(in: formatted.text, picks: animojis)).map(\.json))
+            let sendElements = settings.isActive ? [] : (formatted.elements + Self.animojiElements(in: formatted.text, picks: animojis)).map(\.json)
+            let resp = try await withReconnectRetry {
+                try await client.sendMessage(chatId: chatId, text: wireText, replyTo: replyInt, elements: sendElements)
+            }
             if let msgVal = resp.payload["message"] {
                 var parsed = parseMessage(msgVal, chatId: chatId)
                 if settings.isActive {

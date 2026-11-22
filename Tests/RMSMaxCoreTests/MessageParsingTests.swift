@@ -4,6 +4,7 @@
 import XCTest
 import AVFoundation
 import Contacts
+import Network
 @testable import RMSMaxCore
 
 @MainActor
@@ -524,3 +525,17 @@ final class DeepLinkAndSoundTests: XCTestCase {
 }
 import AVFoundation
 enum AVAudioPlayerProbe { static func open(_ d: Data) throws -> AVAudioPlayer { try AVAudioPlayer(data: d) } }
+
+final class ConnectionRecoveryTests: XCTestCase {
+    func testDeadSocketErrorsAreRecognised() {
+        XCTAssertTrue(AppStore.isConnectionError(NWError.posix(.ENOTCONN)))
+        XCTAssertTrue(AppStore.isConnectionError(MaxTransportError.connectionClosed("EOF")))
+        XCTAssertTrue(AppStore.isConnectionError(NSError(domain: NSPOSIXErrorDomain, code: 57)))
+        XCTAssertTrue(AppStore.isConnectionError(URLError(.networkConnectionLost)))
+    }
+
+    func testServerRefusalsAreNotRetried() {
+        XCTAssertFalse(AppStore.isConnectionError(MaxTransportError.apiError(.object(["error": .string("chat.not.found")]))))
+        XCTAssertFalse(AppStore.isConnectionError(MaxTransportError.requestTimeout))
+    }
+}
