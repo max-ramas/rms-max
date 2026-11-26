@@ -41,7 +41,6 @@ public final class NotificationService {
     public var showPreview = true
     public var soundEnabled = true
 
-    private var activeChatIds: Set<Int64> = []
     private var logged = 0
 
     /// Why a notification did or did not appear, in the protocol log (first lines per launch only; no message text).
@@ -112,9 +111,6 @@ public final class NotificationService {
         isGroup: Bool = false
     ) async {
         guard notificationsEnabled else { logSkip("switched off in the app settings"); return }
-        activeChatIds.insert(chatId)
-        updateBadgeCount(activeChatIds.count)
-
         guard isBundledApp else { logSkip("not a bundled app"); return }
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
@@ -159,9 +155,6 @@ public final class NotificationService {
     }
 
     public func clearChatNotifications(chatId: Int64) {
-        activeChatIds.remove(chatId)
-        updateBadgeCount(activeChatIds.count)
-
         guard isBundledApp else { return }
         let center = UNUserNotificationCenter.current()
         let prefix = "rmsmax_chat_\(chatId)_"
@@ -186,10 +179,11 @@ public final class NotificationService {
         center.removePendingNotificationRequests(withIdentifiers: ["rmsmax_incoming_call"])
     }
 
-    private func updateBadgeCount(_ count: Int) {
+    /// The number on the app icon. The caller derives it from the unread counters, so it cannot drift from the chat list.
+    public func setBadge(_ count: Int) {
         #if os(macOS)
         if isBundledApp {
-            NSApplication.shared.dockTile.badgeLabel = count > 0 ? String(count) : nil
+            NSApplication.shared.dockTile.badgeLabel = count > 0 ? (count > 999 ? "999+" : String(count)) : nil
         }
         #else
         if isBundledApp {

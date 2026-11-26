@@ -229,7 +229,7 @@ struct PublicSearchSection: View {
             ForEach(hits) { h in
                 Button {
                     if h.isUser { store.openDialog(with: h.id) }
-                    else if store.chats.contains(where: { $0.id == h.id }) { store.selectedChatId = h.id }
+                    else if store.chats.contains(where: { $0.id == h.id }) { Task { await store.selectChat(h.id) } }
                     else if let link = h.link { openLink = link }
                 } label: {
                     HStack(spacing: 10) {

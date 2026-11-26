@@ -58,6 +58,7 @@ extension AppStore {
 
     /// Called when the app returns to the foreground: checks that the socket survived the background and reconnects if not.
     public func appBecameActive() async {
+        defer { Task { await self.markOpenChatRead() } }
         guard authStep == .authenticated, currentAccount != nil else { return }
         guard isConnected else { reconnectNow(); return }
         do {

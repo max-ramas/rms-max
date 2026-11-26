@@ -12,10 +12,10 @@ struct QuickSwitcherSheet: View {
     @State private var selection: Int64?
 
     private var results: [MaxChat] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = query.trimmingCharacters(in: .whitespaces)
         let sorted = store.chats.sorted { $0.lastEventTime > $1.lastEventTime }
         guard !q.isEmpty else { return Array(sorted.prefix(12)) }
-        return sorted.filter { store.resolvedChatTitle($0).lowercased().contains(q) }.prefix(30).map { $0 }
+        return sorted.filter { SearchMatch.matches(q, in: [store.resolvedChatTitle($0)]) }.prefix(30).map { $0 }
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct QuickSwitcherSheet: View {
 
     private func open(_ id: Int64?) {
         guard let id else { return }
-        store.selectedChatId = id
+        Task { await store.selectChat(id) }
         dismiss()
     }
 }

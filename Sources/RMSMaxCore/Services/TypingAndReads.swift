@@ -76,6 +76,26 @@ public extension AppStore {
         return chat.participants[peer] ?? 0
     }
 
+    /// Unread messages in chats that are not muted.
+    nonisolated static func unreadBadge(_ chats: [MaxChat]) -> Int {
+        chats.reduce(0) { $0 + ($1.isMuted ? 0 : max(0, $1.newMessages)) }
+    }
+
+    /// Keeps the icon badge equal to the unread counters and removes banners of chats that have been read (here or on another device).
+    internal func syncUnreadBadge(previous: [MaxChat]) {
+        let now = Dictionary(chats.map { ($0.id, $0.newMessages) }, uniquingKeysWith: { a, _ in a })
+        for old in previous where old.newMessages > 0 && now[old.id] == 0 {
+            NotificationService.shared.clearChatNotifications(chatId: old.id)
+        }
+        NotificationService.shared.setBadge(Self.unreadBadge(chats))
+    }
+
+    /// Messages that arrived in the open chat while the app was in the background are read once the user is back.
+    public func markOpenChatRead() async {
+        guard let id = selectedChatId, chats.first(where: { $0.id == id })?.newMessages ?? 0 > 0 else { return }
+        await markChatRead(id)
+    }
+
     func markChatRead(_ chatId: Int64) async {
         guard let chat = chats.first(where: { $0.id == chatId }), let last = chat.lastMessage, let mid = Int64(last.id) else { return }
         _ = try? await client.readMessage(chatId: chatId, messageId: mid, markMs: last.timeMs)

@@ -42,16 +42,17 @@ struct ContactsView: View {
     /// Only the user's own address book (flagged during sync / add), not group members seen elsewhere.
     private var visibleContacts: [MaxContact] {
         let me = store.currentAccount?.userId
-        let q = searchText.trimmedForm.lowercased()
+        let q = searchText.trimmedForm
         return store.contacts.values
             .filter { $0.isInContacts == true && $0.id != me }
-            .filter { q.isEmpty || $0.name.lowercased().contains(q) || ($0.phone ?? "").contains(q) }
+            .filter { q.isEmpty || store.contactMatches($0, query: q) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     var body: some View {
         Form {
-            Section {
+            // While searching only the results are shown, so they are not hidden below the form and the keyboard.
+            if searchText.trimmedForm.isEmpty { Section {
                 HStack {
                     TextField("", text: $newPhone, prompt: Text("Номер телефона, например +79001234567"))
                         .labelsHidden()
@@ -84,7 +85,7 @@ struct ContactsView: View {
                 Button("Импорт из адресной книги…") { showingImport = true }
             } header: {
                 Text("Найти или добавить по номеру")
-            }
+            } }
 
             Section("Контакты (\(visibleContacts.count))") {
                 if visibleContacts.isEmpty {
@@ -119,7 +120,7 @@ struct ContactsView: View {
                 }
             }
 
-            Section("Чёрный список") {
+            if searchText.trimmedForm.isEmpty { Section("Чёрный список") {
                 if store.blockedContacts.isEmpty {
                     Text("Список пуст")
                         .foregroundStyle(.secondary)
@@ -136,9 +137,11 @@ struct ContactsView: View {
                     }
                 }
             }
+            }
         }
         .formStyle(.grouped)
         .searchable(text: $searchText, prompt: "Поиск по контактам")
+        .autocorrectionDisabled()
         .navigationTitle("Контакты")
         .task {
             await store.loadBlacklist()

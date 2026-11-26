@@ -100,7 +100,7 @@ struct JoinByLinkSheet: View {
                         Label(p.title, systemImage: p.isChannel ? "megaphone" : (p.userId != nil ? "person" : "person.3"))
                         if let n = p.participants { Text(p.isChannel ? "Подписчиков: \(n)" : "Участников: \(n)").foregroundStyle(.secondary) }
                         if p.alreadyMember, let id = p.chatId {
-                            Button("Открыть") { store.selectedChatId = id; dismiss() }
+                            Button("Открыть") { Task { await store.selectChat(id) }; dismiss() }
                         } else if p.chatId != nil {
                             Button(p.isChannel ? "Подписаться" : "Вступить") {
                                 Task { await store.joinByLink(link); dismiss() }

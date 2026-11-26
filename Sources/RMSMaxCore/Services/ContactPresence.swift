@@ -71,13 +71,12 @@ public extension AppStore {
 
     /// op 46 `{phone}`: the MAX user with this number, without adding them to contacts.
     func findUser(phone: String) async -> MaxContact? {
-        let digits = phone.filter(\.isNumber)
-        guard digits.count >= 10 else {
+        guard let number = SearchMatch.internationalPhone(phone) else {
             errorBanner = "Введите номер полностью, например +79001234567"
             return nil
         }
         do {
-            let resp = try await client.sendAndWait(opcode: 46, payload: .object(["phone": .string(digits)]))
+            let resp = try await client.sendAndWait(opcode: 46, payload: .object(["phone": .string(number)]))
             guard let raw = resp.payload["contact"] else { return nil }
             let c = parseContactValue(raw)
             var merged = c
@@ -86,6 +85,9 @@ public extension AppStore {
             return merged
         } catch {
             ProtocolLog.add("find by phone failed: \(error.localizedDescription)")
+            // «Not found» is an ordinary answer; anything else (limit, connection) must be visible.
+            if case MaxTransportError.apiError(let v) = error, v["error"]?.stringValue?.contains("not.found") == true { return nil }
+            errorBanner = "Поиск по номеру не удался: \(error.localizedDescription)"
             return nil
         }
     }
@@ -94,13 +96,15 @@ public extension AppStore {
     func openDialog(with userId: Int64) {
         guard let me = currentAccount?.userId else { return }
         let dialogId = me ^ userId
-        if !chats.contains(where: { $0.id == dialogId }) {
+        let existed = chats.contains(where: { $0.id == dialogId })
+        if !existed {
             let chat = MaxChat(id: dialogId, type: .dialog, title: contacts[userId]?.name ?? "", avatarURL: nil,
                                lastEventTime: Int64(Date().timeIntervalSince1970 * 1000), newMessages: 0,
                                dontDisturbUntil: 0, participants: [me: 0, userId: 0], lastMessage: nil, pinnedMessageId: nil)
             chats.insert(chat, at: 0)
         }
-        selectedChatId = dialogId
+        // A brand new dialog has no history on the server yet, so there is nothing to load.
+        if existed { Task { await selectChat(dialogId) } } else { selectedChatId = dialogId }
     }
 
     /// Avatar for a chat row: the peer's photo for dialogs, the chat icon otherwise.

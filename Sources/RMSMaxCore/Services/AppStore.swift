@@ -48,7 +48,9 @@ public final class AppStore: ObservableObject {
     @Published public var isLocked = false
     @Published public var errorBanner: String?
 
-    @Published public var chats: [MaxChat] = []
+    @Published public var chats: [MaxChat] = [] {
+        didSet { syncUnreadBadge(previous: oldValue) }
+    }
     @Published public var contacts: [Int64: MaxContact] = [:]
     /// Account privacy settings (`config.user`): SEARCH_BY_PHONE, INCOMING_CALL, CHATS_INVITE, PHONE_NUMBER_PRIVACY, HIDDEN, CONTENT_LEVEL_ACCESS.
     @Published public var userSettings: [String: JSONValue] = [:]
@@ -1432,10 +1434,18 @@ public final class AppStore: ObservableObject {
         if isIncomingPush { prefetchMedia([msg]) }
 
         if let idx = chats.firstIndex(where: { $0.id == chatId }) {
-            chats[idx].lastMessage = msg
+            // An edit or a reaction update of an older message must not count as a new unread one.
+            let isNew = msg.id != chats[idx].lastMessage?.id && msg.timeMs >= (chats[idx].lastMessage?.timeMs ?? 0)
+            if isNew || msg.id == chats[idx].lastMessage?.id { chats[idx].lastMessage = msg }
             chats[idx].lastEventTime = max(chats[idx].lastEventTime, msg.timeMs)
-            if isIncomingPush && selectedChatId != chatId && msg.senderId != currentAccount?.userId {
-                chats[idx].newMessages += 1
+            if isIncomingPush && isNew {
+                if msg.senderId == currentAccount?.userId {
+                    chats[idx].newMessages = 0 // written from another device: the chat was read there
+                } else if selectedChatId == chatId && NotificationService.shared.appIsActive {
+                    Task { await self.markChatRead(chatId) }
+                } else {
+                    chats[idx].newMessages += 1
+                }
             }
             chats.sort { $0.lastEventTime > $1.lastEventTime }
         }

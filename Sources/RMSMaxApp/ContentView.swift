@@ -35,12 +35,9 @@ struct ContentView: View {
     }
 
     var filteredChats: [MaxChat] {
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return folderChats }
-        return store.chats.filter {
-            store.resolvedChatTitle($0).lowercased().contains(q)
-                || ($0.lastMessage?.displayText.lowercased().contains(q) ?? false)
-        }
+        return store.chats.filter { store.chatMatches($0, query: q) }
     }
 
     /// max://… or https://max.ru/… handed over by the system (the browser's «open in app» prompt, Finder, Terminal).
@@ -54,7 +51,7 @@ struct ContentView: View {
             joinLinkInput = link.webURL
             showingJoinCallSheet = true
         case .message(let chatId, _) where store.chats.contains(where: { $0.id == chatId }):
-            store.selectedChatId = chatId
+            Task { await store.selectChat(chatId) }
         default:
             joinLinkInitial = link.webURL
             showingJoinLink = true
@@ -111,6 +108,7 @@ struct ContentView: View {
                             }
                         }
                         .searchable(text: $searchText, prompt: "Поиск чатов и сообщений")
+                        .autocorrectionDisabled()
                         .task(id: searchText) {
                             try? await Task.sleep(nanoseconds: 500_000_000)
                             guard !Task.isCancelled else { return }
@@ -211,7 +209,8 @@ struct ContentView: View {
                 guard !list.isEmpty else { break }
                 let cur = list.firstIndex { $0.id == store.selectedChatId } ?? -1
                 let step = AppAction(rawValue: note.object as? String ?? "") == .nextChat ? 1 : -1
-                store.selectedChatId = list[(cur + step + list.count) % list.count].id
+                let next = list[(cur + step + list.count) % list.count].id
+                Task { await store.selectChat(next) }
             case .checkUpdates:
                 Task {
                     if store.availableUpdate == nil { await store.checkForUpdates(manual: true) }
@@ -221,6 +220,11 @@ struct ContentView: View {
             }
         }
         .permissionAlert()
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await store.markOpenChatRead() }
+        }
+        #endif
         .sheet(isPresented: $store.updatePromptShown) { UpdateSheet() }
         .sheet(isPresented: $showingQuickSwitch) { QuickSwitcherSheet() }
         .sheet(isPresented: $showingCreateConference) { CreateConferenceSheet() }
@@ -266,6 +270,22 @@ struct ContentView: View {
                     ForEach(filteredChats) { chat in
                         ChatRowView(chat: chat)
                             .tag(chat.id)
+                    }
+                }
+                let people = store.contactsWithoutChat(matching: searchText)
+                if !people.isEmpty {
+                    Section("Контакты") {
+                        ForEach(people) { c in
+                            Button { store.openDialog(with: c.id) } label: {
+                                HStack(spacing: 10) {
+                                    AvatarView(url: c.avatarURL, title: c.name, size: 34)
+                                    Text(c.name).lineLimit(1)
+                                    Spacer()
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 Section {
