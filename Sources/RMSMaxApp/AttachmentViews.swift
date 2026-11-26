@@ -39,6 +39,28 @@ private struct AttachmentItem: Identifiable {
     var wave: [UInt8]? = nil
 }
 
+/// The one Quick Look presenter of a chat. A `quickLookPreview` per bubble makes macOS ask the wrong
+/// (empty) one for the content, and the panel says «No items selected».
+@Observable final class MediaPreview {
+    var url: URL?
+}
+
+private struct MediaPreviewHost: ViewModifier {
+    @State private var preview = MediaPreview()
+
+    func body(content: Content) -> some View {
+        @Bindable var preview = preview
+        return content
+            .environment(preview)
+            .quickLookPreview($preview.url)
+    }
+}
+
+extension View {
+    /// Required around any view that shows `MessageAttachmentsView`.
+    func mediaPreviewHost() -> some View { modifier(MediaPreviewHost()) }
+}
+
 struct MessageAttachmentsView: View {
     @EnvironmentObject private var store: AppStore
     let message: MaxMessage
@@ -74,11 +96,11 @@ struct MessageAttachmentsView: View {
 
 private struct AttachmentCell: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(MediaPreview.self) private var preview
     let item: AttachmentItem
     let message: MaxMessage
 
     @State private var localURL: URL?
-    @State private var previewURL: URL?
     @State private var loading = false
     @State private var failed: String?
 
@@ -100,7 +122,6 @@ private struct AttachmentCell: View {
                 fileRow
             }
         }
-        .quickLookPreview($previewURL)
         .task(id: item.id) {
             // Photos (incl. encrypted ones) load automatically; other media on demand.
             if item.kind == .photo || item.kind == .sticker { await load(open: false) }
@@ -116,7 +137,7 @@ private struct AttachmentCell: View {
                 .frame(maxWidth: maxSide, maxHeight: maxSide)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .topTrailing) { if item.encrypted { lockBadge } }
-                .onTapGesture { previewURL = localURL }
+                .onTapGesture { preview.url = localURL }
         } else {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.secondary.opacity(0.15))
@@ -200,7 +221,7 @@ private struct AttachmentCell: View {
 
     private func load(open: Bool) async {
         if let localURL {
-            if open { previewURL = localURL }
+            if open { preview.url = localURL }
             return
         }
         loading = true
@@ -209,7 +230,7 @@ private struct AttachmentCell: View {
         do {
             let url = try await store.localFile(for: item.attachment, in: message)
             localURL = url
-            if open { previewURL = url }
+            if open { preview.url = url }
         } catch {
             failed = error.localizedDescription
         }

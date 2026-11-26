@@ -210,6 +210,7 @@ struct ChatDetailView: View {
             }
         }
         .navigationTitle(store.resolvedChatTitle(chat))
+        .mediaPreviewHost()
         .sheet(isPresented: $showingChatSearch) { ChatSearchSheet(chatId: chat.id) }
         .sheet(isPresented: $showingPollSheet) { CreatePollSheet(chatId: chat.id) }
         .sheet(isPresented: $showingScheduleSheet) {
