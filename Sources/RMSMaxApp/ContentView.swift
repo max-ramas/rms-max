@@ -224,6 +224,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await store.markOpenChatRead() }
         }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            store.systemDidWake()
+        }
         #endif
         .sheet(isPresented: $store.updatePromptShown) { UpdateSheet() }
         .sheet(isPresented: $showingQuickSwitch) { QuickSwitcherSheet() }

@@ -85,6 +85,8 @@ public final class AppStore: ObservableObject {
     var callSession: CallSession?
     var reconnectTask: Task<Void, Never>?
     var reconnectAttempt = 0
+    /// Account whose connect + login is running now; a second one would tear down the first one's socket.
+    var connectingAccountId: MaxAccount.ID?
     var networkMonitor: NWPathMonitor?
     @Published public internal(set) var callLocalVideo: CallVideoTrack?
     /// Remote video per participant (calls-platform id).
@@ -450,6 +452,9 @@ public final class AppStore: ObservableObject {
     // MARK: - Sync & Event Loop
 
     public func connectAndSyncAccount(_ account: MaxAccount, silent: Bool = false) async {
+        guard connectingAccountId != account.id else { return }
+        connectingAccountId = account.id
+        defer { if connectingAccountId == account.id { connectingAccountId = nil } }
         isBusy = true
         defer { isBusy = false }
 
@@ -517,6 +522,7 @@ public final class AppStore: ObservableObject {
             applyUserSettings(await client.serverConfig)
             Task { await self.loadAnimojiSets() }
             reconnectAttempt = 0
+            isConnected = true
             ProtocolLog.add("synced: \(chats.count) chats, \(contacts.count) contacts")
             Task {
             await self.ensureContacts(for: self.chats)
@@ -579,7 +585,8 @@ public final class AppStore: ObservableObject {
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             guard let self, !Task.isCancelled else { return }
             self.reconnectTask = nil
-            guard !self.isConnected else { return }
+            // A running attempt schedules the next one itself if it fails.
+            guard !self.isConnected, self.connectingAccountId != account.id else { return }
             ProtocolLog.add("reconnect attempt \(self.reconnectAttempt)")
             await self.client.disconnect()
             await self.connectAndSyncAccount(account, silent: true)

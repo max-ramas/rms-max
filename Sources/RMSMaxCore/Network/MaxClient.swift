@@ -223,19 +223,20 @@ public actor MaxClient {
         let currentSeq = seq
         let req = MaxRequest(ver: 10, cmd: cmd, seq: currentSeq, opcode: opcode, payload: payload)
 
-        let resp: MaxResponse = try await withThrowingTaskGroup(of: MaxResponse.self) { group in
-            group.addTask {
-                try await withCheckedThrowingContinuation { cont in
-                    Task { await self.registerPending(seq: currentSeq, continuation: cont, request: req, transport: transport) }
-                }
+        // The timeout resumes the waiting continuation itself. A task group could not do that: it waits for all its
+        // children, so a request over a silently dead socket (after sleep) never returned.
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(MaxConstants.requestTimeoutSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.failPending(seq: currentSeq, with: MaxTransportError.requestTimeout)
+        }
+        defer { timeout.cancel() }
+        let resp: MaxResponse = try await withCheckedThrowingContinuation { cont in
+            pending[currentSeq] = cont
+            Task {
+                do { try await transport.send(req) }
+                catch { self.failPending(seq: currentSeq, with: error) }
             }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(MaxConstants.requestTimeoutSeconds * 1_000_000_000))
-                throw MaxTransportError.requestTimeout
-            }
-            let first = try await group.next()!
-            group.cancelAll()
-            return first
         }
 
         if let errVal = resp.payload["error"], errVal != .null {
@@ -249,22 +250,8 @@ public actor MaxClient {
         return resp
     }
 
-    private func registerPending(
-        seq: UInt16,
-        continuation: CheckedContinuation<MaxResponse, Error>,
-        request: MaxRequest,
-        transport: any MaxTransport
-    ) {
-        pending[seq] = continuation
-        Task {
-            do {
-                try await transport.send(request)
-            } catch {
-                if let cont = self.pending.removeValue(forKey: seq) {
-                    cont.resume(throwing: error)
-                }
-            }
-        }
+    private func failPending(seq: UInt16, with error: Error) {
+        pending.removeValue(forKey: seq)?.resume(throwing: error)
     }
 
     // MARK: - Auth & Session Lifecycle

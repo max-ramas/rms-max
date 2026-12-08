@@ -149,7 +149,8 @@ public final class MobileTLSTransport: MaxTransport, @unchecked Sendable {
 
     public static func connect(
         host: String = MaxConstants.mobileHost,
-        port: UInt16 = MaxConstants.mobilePort
+        port: UInt16 = MaxConstants.mobilePort,
+        timeout: TimeInterval = 15
     ) async throws -> MobileTLSTransport {
         let tlsOptions = NWProtocolTLS.Options()
         let secOpts = tlsOptions.securityProtocolOptions
@@ -208,6 +209,13 @@ public final class MobileTLSTransport: MaxTransport, @unchecked Sendable {
                 }
             }
             conn.start(queue: transport.queue)
+            // Without a route (just after sleep) the connection stays in `.waiting` for good: give up and let the caller retry.
+            transport.queue.asyncAfter(deadline: .now() + timeout) {
+                guard gate.tryEnter() else { return }
+                conn.stateUpdateHandler = nil
+                conn.cancel()
+                cont.resume(throwing: MaxTransportError.connectionFailed("timeout"))
+            }
         }
 
         return transport

@@ -56,6 +56,13 @@ extension AppStore {
         }
     }
 
+    /// The Mac woke up: the old socket is almost certainly dead, so reconnect without probing it.
+    public func systemDidWake() {
+        guard authStep == .authenticated, currentAccount != nil else { return }
+        ProtocolLog.add("woke from sleep: reconnecting")
+        reconnectNow()
+    }
+
     /// Called when the app returns to the foreground: checks that the socket survived the background and reconnects if not.
     public func appBecameActive() async {
         defer { Task { await self.markOpenChatRead() } }
